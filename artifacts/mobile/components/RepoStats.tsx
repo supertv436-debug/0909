@@ -14,15 +14,6 @@ export function RepoStats({ repo, issueCount }: Props) {
 
   return (
     <View style={styles.container}>
-      <Text style={[styles.repoName, { color: colors.gold }]}>
-        {repo.full_name}
-      </Text>
-      {repo.description ? (
-        <Text style={[styles.desc, { color: colors.mutedForeground }]}>
-          {repo.description}
-        </Text>
-      ) : null}
-
       <View style={styles.row}>
         <StatItem
           icon="alert-circle"

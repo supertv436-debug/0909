@@ -35,6 +35,10 @@ export function AddTargetInput({ onAdd }: Props) {
         returnKeyType="done"
         placeholder="Добавить цель..."
         placeholderTextColor={colors.mutedForeground}
+        autoComplete="off"
+        autoCorrect={false}
+        autoCapitalize="none"
+        importantForAutofill="no"
         style={[
           styles.input,
           {

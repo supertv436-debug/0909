@@ -89,7 +89,7 @@ export function ExtermButton({ onPress, disabled, issueCount }: Props) {
         </Text>
         {issueCount > 0 && (
           <Text style={[styles.sub, { color: colors.mutedForeground }]}>
-            УНИЧТОЖИТЬ {issueCount} {issueCount === 1 ? "ЗАДАЧУ" : "ЗАДАЧ"}
+            УНИЧТОЖИТЬ {issueCount} {issueCount === 1 ? "ЦЕЛЬ" : "ЦЕЛЕЙ"}
           </Text>
         )}
         {issueCount === 0 && (

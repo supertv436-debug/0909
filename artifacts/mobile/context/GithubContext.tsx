@@ -7,26 +7,7 @@ import React, {
   useState,
 } from "react";
 
-const REPO_OWNER = "supertv436-debug";
-const REPO_NAME = "0909";
-const GITHUB_API = "https://api.github.com";
-
-export interface RepoInfo {
-  name: string;
-  full_name: string;
-  description: string | null;
-  open_issues_count: number;
-  stargazers_count: number;
-  forks_count: number;
-  private: boolean;
-}
-
-export interface Issue {
-  id: number;
-  number: number;
-  title: string;
-  state: string;
-}
+const TARGETS_KEY = "exterminatus_targets";
 
 export interface ExtermStatus {
   phase: "idle" | "countdown" | "executing" | "done" | "error";
@@ -37,13 +18,10 @@ export interface ExtermStatus {
 }
 
 interface GithubContextType {
-  token: string | null;
-  repoInfo: RepoInfo | null;
-  issues: Issue[];
-  loading: boolean;
-  error: string | null;
+  targets: string[];
+  addTarget: (text: string) => void;
+  removeTarget: (index: number) => void;
   extermStatus: ExtermStatus;
-  fetchRepo: () => Promise<void>;
   startExterminatus: () => void;
   cancelExterminatus: () => void;
   resetExterminatus: () => void;
@@ -60,110 +38,78 @@ const DEFAULT_EXTERM: ExtermStatus = {
 };
 
 export function GithubProvider({ children }: { children: React.ReactNode }) {
-  const token = process.env.EXPO_PUBLIC_GITHUB_TOKEN ?? null;
-  const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
-  const [issues, setIssues] = useState<Issue[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [targets, setTargets] = useState<string[]>([]);
   const [extermStatus, setExtermStatus] =
     useState<ExtermStatus>(DEFAULT_EXTERM);
   const [countdownInterval, setCountdownInterval] =
     useState<ReturnType<typeof setInterval> | null>(null);
 
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-
-  const fetchRepo = useCallback(async () => {
-    if (!token) {
-      setError("GitHub token not configured");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const [repoRes, issuesRes] = await Promise.all([
-        fetch(`${GITHUB_API}/repos/${REPO_OWNER}/${REPO_NAME}`, { headers }),
-        fetch(
-          `${GITHUB_API}/repos/${REPO_OWNER}/${REPO_NAME}/issues?state=open&per_page=100`,
-          { headers }
-        ),
-      ]);
-
-      if (!repoRes.ok) {
-        throw new Error(`Repository error: ${repoRes.status}`);
-      }
-
-      const repoData = await repoRes.json();
-      setRepoInfo(repoData);
-
-      if (issuesRes.ok) {
-        const issuesData = await issuesRes.json();
-        const filtered = issuesData.filter(
-          (i: Issue & { pull_request?: unknown }) => !i.pull_request
-        );
-        setIssues(filtered);
-      }
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to fetch repository");
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
   useEffect(() => {
-    fetchRepo();
-  }, [fetchRepo]);
-
-  const executeExterminatus = useCallback(async () => {
-    if (!token) return;
-
-    const openIssues = issues.filter((i) => i.state === "open");
-    setExtermStatus((prev) => ({
-      ...prev,
-      phase: "executing",
-      totalCount: openIssues.length,
-      closedCount: 0,
-    }));
-
-    let closed = 0;
-    for (const issue of openIssues) {
-      try {
-        await fetch(
-          `${GITHUB_API}/repos/${REPO_OWNER}/${REPO_NAME}/issues/${issue.number}`,
-          {
-            method: "PATCH",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              state: "closed",
-              state_reason: "not_planned",
-            }),
-          }
-        );
-        closed++;
-        setExtermStatus((prev) => ({ ...prev, closedCount: closed }));
-        await new Promise((r) => setTimeout(r, 200));
-      } catch {
-        // continue with next
+    AsyncStorage.getItem(TARGETS_KEY).then((val) => {
+      if (val) {
+        try {
+          setTargets(JSON.parse(val));
+        } catch {
+          setTargets([]);
+        }
       }
-    }
+    });
+  }, []);
 
-    setExtermStatus((prev) => ({
-      ...prev,
-      phase: "done",
-      closedCount: closed,
-    }));
-    await fetchRepo();
-  }, [issues, token, fetchRepo]);
+  const saveTargets = useCallback((list: string[]) => {
+    setTargets(list);
+    AsyncStorage.setItem(TARGETS_KEY, JSON.stringify(list));
+  }, []);
+
+  const addTarget = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      saveTargets([...targets, trimmed]);
+    },
+    [targets, saveTargets]
+  );
+
+  const removeTarget = useCallback(
+    (index: number) => {
+      saveTargets(targets.filter((_, i) => i !== index));
+    },
+    [targets, saveTargets]
+  );
+
+  const executeExterminatus = useCallback(
+    async (total: number) => {
+      setExtermStatus((prev) => ({
+        ...prev,
+        phase: "executing",
+        totalCount: total,
+        closedCount: 0,
+      }));
+
+      for (let i = 0; i < total; i++) {
+        await new Promise((r) => setTimeout(r, 300));
+        setExtermStatus((prev) => ({ ...prev, closedCount: i + 1 }));
+      }
+
+      saveTargets([]);
+      setExtermStatus((prev) => ({
+        ...prev,
+        phase: "done",
+        closedCount: total,
+      }));
+    },
+    [saveTargets]
+  );
 
   const startExterminatus = useCallback(() => {
+    const total = targets.length;
+    if (total === 0) return;
+
     setExtermStatus({
       phase: "countdown",
       countdown: 10,
       closedCount: 0,
-      totalCount: issues.filter((i) => i.state === "open").length,
+      totalCount: total,
       errorMessage: null,
     });
 
@@ -174,14 +120,14 @@ export function GithubProvider({ children }: { children: React.ReactNode }) {
         clearInterval(interval);
         setCountdownInterval(null);
         setExtermStatus((prev) => ({ ...prev, countdown: 0 }));
-        executeExterminatus();
+        executeExterminatus(total);
       } else {
         setExtermStatus((prev) => ({ ...prev, countdown: count }));
       }
     }, 1000);
 
     setCountdownInterval(interval);
-  }, [issues, executeExterminatus]);
+  }, [targets, executeExterminatus]);
 
   const cancelExterminatus = useCallback(() => {
     if (countdownInterval) {
@@ -198,13 +144,10 @@ export function GithubProvider({ children }: { children: React.ReactNode }) {
   return (
     <GithubContext.Provider
       value={{
-        token,
-        repoInfo,
-        issues,
-        loading,
-        error,
+        targets,
+        addTarget,
+        removeTarget,
         extermStatus,
-        fetchRepo,
         startExterminatus,
         cancelExterminatus,
         resetExterminatus,

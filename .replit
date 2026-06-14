@@ -34,3 +34,8 @@ externalPort = 3000
 [[ports]]
 localPort = 18115
 externalPort = 3001
+
+[userenv]
+
+[userenv.shared]
+EXPO_PUBLIC_GITHUB_TOKEN = "$GITHUB_TOKEN"

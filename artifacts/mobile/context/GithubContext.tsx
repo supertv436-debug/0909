@@ -8,6 +8,8 @@ import React, {
 } from "react";
 
 const TARGETS_KEY = "exterminatus_targets";
+const REPO_KEY = "exterminatus_repo";
+const GITHUB_API = "https://api.github.com";
 
 export interface ExtermStatus {
   phase: "idle" | "countdown" | "executing" | "done" | "error";
@@ -25,6 +27,10 @@ interface GithubContextType {
   startExterminatus: () => void;
   cancelExterminatus: () => void;
   resetExterminatus: () => void;
+  githubRepo: string;
+  setGithubRepo: (repo: string) => Promise<void>;
+  importIssues: () => Promise<{ added: number; error: string | null }>;
+  importing: boolean;
 }
 
 const GithubContext = createContext<GithubContextType | null>(null);
@@ -38,21 +44,23 @@ const DEFAULT_EXTERM: ExtermStatus = {
 };
 
 export function GithubProvider({ children }: { children: React.ReactNode }) {
+  const token = process.env.EXPO_PUBLIC_GITHUB_TOKEN ?? null;
   const [targets, setTargets] = useState<string[]>([]);
-  const [extermStatus, setExtermStatus] =
-    useState<ExtermStatus>(DEFAULT_EXTERM);
+  const [githubRepo, setGithubRepoState] = useState<string>("");
+  const [importing, setImporting] = useState(false);
+  const [extermStatus, setExtermStatus] = useState<ExtermStatus>(DEFAULT_EXTERM);
   const [countdownInterval, setCountdownInterval] =
     useState<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    AsyncStorage.getItem(TARGETS_KEY).then((val) => {
-      if (val) {
-        try {
-          setTargets(JSON.parse(val));
-        } catch {
-          setTargets([]);
-        }
+    Promise.all([
+      AsyncStorage.getItem(TARGETS_KEY),
+      AsyncStorage.getItem(REPO_KEY),
+    ]).then(([targetsVal, repoVal]) => {
+      if (targetsVal) {
+        try { setTargets(JSON.parse(targetsVal)); } catch { /* ignore */ }
       }
+      if (repoVal) setGithubRepoState(repoVal);
     });
   }, []);
 
@@ -77,29 +85,78 @@ export function GithubProvider({ children }: { children: React.ReactNode }) {
     [targets, saveTargets]
   );
 
-  const executeExterminatus = useCallback(
-    async (total: number) => {
-      setExtermStatus((prev) => ({
-        ...prev,
-        phase: "executing",
-        totalCount: total,
-        closedCount: 0,
-      }));
+  const setGithubRepo = useCallback(async (repo: string) => {
+    setGithubRepoState(repo);
+    await AsyncStorage.setItem(REPO_KEY, repo);
+  }, []);
 
-      for (let i = 0; i < total; i++) {
-        await new Promise((r) => setTimeout(r, 300));
-        setExtermStatus((prev) => ({ ...prev, closedCount: i + 1 }));
+  const importIssues = useCallback(async (): Promise<{ added: number; error: string | null }> => {
+    const trimmed = githubRepo.trim().replace(/^https?:\/\/github\.com\//, "");
+    if (!trimmed || !trimmed.includes("/")) {
+      return { added: 0, error: "Укажи репозиторий в формате owner/repo" };
+    }
+    if (!token) {
+      return { added: 0, error: "GitHub токен не настроен" };
+    }
+
+    setImporting(true);
+    try {
+      const res = await fetch(
+        `${GITHUB_API}/repos/${trimmed}/issues?state=open&per_page=100`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+        }
+      );
+
+      if (!res.ok) {
+        const msg = res.status === 404
+          ? "Репозиторий не найден"
+          : res.status === 401
+            ? "Нет доступа. Проверь токен"
+            : `Ошибка ${res.status}`;
+        return { added: 0, error: msg };
       }
 
-      saveTargets([]);
-      setExtermStatus((prev) => ({
-        ...prev,
-        phase: "done",
-        closedCount: total,
-      }));
-    },
-    [saveTargets]
-  );
+      const issues = await res.json();
+      const filtered = issues
+        .filter((i: { pull_request?: unknown }) => !i.pull_request)
+        .map((i: { number: number; title: string }) => `#${i.number} ${i.title}`);
+
+      if (filtered.length === 0) {
+        return { added: 0, error: null };
+      }
+
+      const existing = new Set(targets);
+      const newItems = filtered.filter((t: string) => !existing.has(t));
+      saveTargets([...targets, ...newItems]);
+      return { added: newItems.length, error: null };
+    } catch {
+      return { added: 0, error: "Ошибка сети" };
+    } finally {
+      setImporting(false);
+    }
+  }, [githubRepo, token, targets, saveTargets]);
+
+  const executeExterminatus = useCallback(async (total: number) => {
+    setExtermStatus((prev) => ({
+      ...prev,
+      phase: "executing",
+      totalCount: total,
+      closedCount: 0,
+    }));
+
+    for (let i = 0; i < total; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      setExtermStatus((prev) => ({ ...prev, closedCount: i + 1 }));
+    }
+
+    saveTargets([]);
+    setExtermStatus((prev) => ({ ...prev, phase: "done", closedCount: total }));
+  }, [saveTargets]);
 
   const startExterminatus = useCallback(() => {
     const total = targets.length;
@@ -151,6 +208,10 @@ export function GithubProvider({ children }: { children: React.ReactNode }) {
         startExterminatus,
         cancelExterminatus,
         resetExterminatus,
+        githubRepo,
+        setGithubRepo,
+        importIssues,
+        importing,
       }}
     >
       {children}

@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
@@ -20,6 +21,7 @@ import { useColors } from "@/hooks/useColors";
 export default function MainScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const {
     targets,
     addTarget,
@@ -87,15 +89,24 @@ export default function MainScreen() {
 
           {/* HEADER */}
           <View style={styles.header}>
-            <Text style={[styles.headerTop, { color: colors.gold }]}>
-              — ИМПЕРАТОРСКАЯ ДИРЕКТИВА —
-            </Text>
-            <Text style={[styles.headerTitle, { color: colors.imperialRed }]}>
-              EXTERMINATUS
-            </Text>
-            <Text style={[styles.headerSub, { color: colors.mutedForeground }]}>
-              ПРОТОКОЛ ПОЛНОГО УНИЧТОЖЕНИЯ
-            </Text>
+            <Pressable
+              onPress={() => router.push("/settings")}
+              style={styles.settingsBtn}
+              hitSlop={12}
+            >
+              <Feather name="settings" size={18} color={colors.gold} />
+            </Pressable>
+            <View style={styles.headerCenter}>
+              <Text style={[styles.headerTop, { color: colors.gold }]}>
+                — ИМПЕРАТОРСКАЯ ДИРЕКТИВА —
+              </Text>
+              <Text style={[styles.headerTitle, { color: colors.imperialRed }]}>
+                EXTERMINATUS
+              </Text>
+              <Text style={[styles.headerSub, { color: colors.mutedForeground }]}>
+                ПРОТОКОЛ ПОЛНОГО УНИЧТОЖЕНИЯ
+              </Text>
+            </View>
           </View>
 
           {/* DIVIDER */}
@@ -268,7 +279,9 @@ const styles = StyleSheet.create({
   content: { flex: 1 },
   scroll: { paddingHorizontal: 20, gap: 16, alignItems: "stretch" },
 
-  header: { alignItems: "center", gap: 4, paddingHorizontal: 4 },
+  header: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 4 },
+  settingsBtn: { paddingTop: 4, width: 28 },
+  headerCenter: { flex: 1, alignItems: "center", gap: 4 },
   headerTop: { fontSize: 9, fontFamily: "Inter_600SemiBold", letterSpacing: 2, textAlign: "center" },
   headerTitle: { fontSize: 36, fontFamily: "Inter_700Bold", letterSpacing: 4, textAlign: "center" },
   headerSub: { fontSize: 10, fontFamily: "Inter_400Regular", letterSpacing: 3, textAlign: "center" },
